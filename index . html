@@ -1,0 +1,110 @@
+ 
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FX自動売買デモ</title>
+<style>
+body{background:#101827;color:white;font-family:sans-serif;padding:20px;margin:0}
+section{background:#1e293b;padding:16px;border-radius:12px;margin:14px 0}
+button,select{padding:12px;border:0;border-radius:8px;font-size:16px;margin:4px}
+button{background:#2563eb;color:white}
+canvas{width:100%;height:240px}
+small{color:#94a3b8}
+</style>
+</head>
+<body>
+<h2>FX AUTO TRADING</h2>
+<small>仮想相場・操作体験用デモ</small>
+<section>
+<select id="pair" onchange="reset()">
+<option>USD/JPY</option>
+<option>XAU/USD</option>
+</select>
+<button onclick="start()">開始</button>
+<button onclick="stop()">停止</button>
+<button onclick="reset()">リセット</button>
+<p id="status">停止中</p>
+</section>
+<section>
+口座残高（仮想）
+<h1 id="balance">¥1,000,000</h1>
+<p id="profit">損益：¥0</p>
+<p id="stats">取引回数：0　勝率：0%</p>
+</section>
+<section>
+<h3>模擬チャート</h3>
+<canvas id="chart" width="800" height="300"></canvas>
+<p id="price"></p>
+</section>
+<section>
+<h3>リスク管理</h3>
+<p>取引リスク：0.5%</p>
+<p>損益比：1対2</p>
+<p>損失停止基準：13%</p>
+</section>
+<section>
+<h3>模擬取引履歴</h3>
+<div id="history"></div>
+</section>
+<script>
+const el=id=>document.getElementById(id);
+let timer=null,b=1000000,n=0,w=0,t=0,p=150,data=[];
+function draw(){
+const c=el('chart'),x=c.getContext('2d');
+x.clearRect(0,0,800,300);
+x.strokeStyle='#334155';
+for(let i=0;i<300;i+=50){
+x.beginPath();x.moveTo(0,i);x.lineTo(800,i);x.stroke();
+}
+const lo=Math.min(...data),hi=Math.max(...data);
+x.strokeStyle='#34d399';x.lineWidth=3;x.beginPath();
+data.forEach((v,i)=>{
+const a=i*800/59,y=280-(v-lo)/(hi-lo||1)*260;
+i?x.lineTo(a,y):x.moveTo(a,y);
+});
+x.stroke();
+el('price').textContent=el('pair').value+' '+p.toFixed(3);
+}
+function update(){
+p+=(Math.random()-.49)*(el('pair').selectedIndex?3:.08);
+data.push(p);if(data.length>60)data.shift();
+draw();t++;
+if(t%8===0){
+let win=Math.random()<.42;
+let gain=Math.round(b*(win?.01:-.005));
+b+=gain;n++;if(win)w++;
+el('balance').textContent='¥'+b.toLocaleString();
+el('profit').textContent='損益：¥'+(b-1000000).toLocaleString();
+el('stats').textContent='取引回数：'+n+'　勝率：'+Math.round(w/n*100)+'%';
+const row=document.createElement('p');
+row.textContent=el('pair').value+' ｜ '+(win?'利確 +':'損切り ')+gain.toLocaleString()+'円';
+row.style.color=win?'#34d399':'#f87171';
+el('history').prepend(row);
+if(b<=870000){stop();el('status').textContent='13%損失基準到達・停止';}
+}
+}
+function start(){
+if(timer||b<=870000)return;
+el('status').textContent='自動売買デモ稼働中';
+timer=setInterval(update,500);
+}
+function stop(){
+clearInterval(timer);timer=null;
+el('status').textContent='停止中';
+}
+function reset(){
+stop();b=1000000;n=w=t=0;
+p=el('pair').selectedIndex?2600:150;
+data=Array.from({length:60},()=>p+=(Math.random()-.5)*(el('pair').selectedIndex?3:.08));
+el('balance').textContent='¥1,000,000';
+el('profit').textContent='損益：¥0';
+el('stats').textContent='取引回数：0　勝率：0%';
+el('history').textContent='';
+draw();
+}
+reset();
+</script>
+</body>
+</html>
