@@ -1,10 +1,9 @@
- 
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FX自動売買デモ</title>
+<title>FX自動売買デモ Ver.2</title>
 <style>
 body{background:#101827;color:white;font-family:sans-serif;padding:20px;margin:0}
 section{background:#1e293b;padding:16px;border-radius:12px;margin:14px 0}
@@ -12,19 +11,38 @@ button,select{padding:12px;border:0;border-radius:8px;font-size:16px;margin:4px}
 button{background:#2563eb;color:white}
 canvas{width:100%;height:240px}
 small{color:#94a3b8}
+#history{max-height:400px;overflow:auto}
 </style>
 </head>
 <body>
-<h2>FX AUTO TRADING</h2>
+<h2>FX AUTO TRADING Ver.2</h2>
 <small>仮想相場・操作体験用デモ</small>
 <section>
 <select id="pair" onchange="reset()">
 <option>USD/JPY</option>
 <option>XAU/USD</option>
 </select>
+<select id="tf" onchange="draw()">
+<option value="1">1分足</option>
+<option value="5">5分足</option>
+<option value="15">15分足</option>
+<option value="30">30分足</option>
+<option value="60">1時間足</option>
+<option value="240">4時間足</option>
+<option value="1440">日足</option>
+</select>
+<select id="speed" onchange="changeSpeed()">
+<option value="1">1倍速</option>
+<option value="2">2倍速</option>
+<option value="3">3倍速</option>
+<option value="5">5倍速</option>
+<option value="10">10倍速</option>
+</select>
+<div>
 <button onclick="start()">開始</button>
 <button onclick="stop()">停止</button>
 <button onclick="reset()">リセット</button>
+</div>
 <p id="status">停止中</p>
 </section>
 <section>
@@ -34,15 +52,19 @@ small{color:#94a3b8}
 <p id="stats">取引回数：0　勝率：0%</p>
 </section>
 <section>
-<h3>模擬チャート</h3>
+<h3 id="chartTitle">模擬チャート</h3>
 <canvas id="chart" width="800" height="300"></canvas>
 <p id="price"></p>
+<p id="simTime"></p>
 </section>
 <section>
 <h3>リスク管理</h3>
-<p>取引リスク：0.5%</p>
+<p>取引リスク：2%</p>
 <p>損益比：1対2</p>
+<p>利確：4% ／ 損切り：2%</p>
 <p>損失停止基準：13%</p>
+<p id="riskAmount"></p>
+<small>停止基準は取引終了時に判定</small>
 </section>
 <section>
 <h3>模擬取引履歴</h3>
@@ -50,60 +72,164 @@ small{color:#94a3b8}
 </section>
 <script>
 const el=id=>document.getElementById(id);
-let timer=null,b=1000000,n=0,w=0,t=0,p=150,data=[];
+const INITIAL=1000000;
+const STOP_LIMIT=870000;
+const frames=[1,5,15,30,60,240,1440];
+let timer=null;
+let b=INITIAL,n=0,w=0,t=0,p=150;
+let candles={};
+
+function addPrice(value,minute){
+for(const f of frames){
+const arr=candles[f];
+const bucket=Math.floor(minute/f);
+const last=arr[arr.length-1];
+if(last&&last.bucket===bucket){
+last.high=Math.max(last.high,value);
+last.low=Math.min(last.low,value);
+last.close=value;
+}else{
+const open=last?last.close:value;
+arr.push({
+bucket,
+open,
+high:Math.max(open,value),
+low:Math.min(open,value),
+close:value
+});
+if(arr.length>60)arr.shift();
+}
+}
+}
+
+function movePrice(){
+p=Math.max(0.001,p+(Math.random()-.5)*
+(el('pair').selectedIndex?3:.08));
+}
+
 function draw(){
-const c=el('chart'),x=c.getContext('2d');
+const x=el('chart').getContext('2d');
+const f=Number(el('tf').value);
+const data=candles[f]||[];
 x.clearRect(0,0,800,300);
 x.strokeStyle='#334155';
+x.lineWidth=1;
 for(let i=0;i<300;i+=50){
-x.beginPath();x.moveTo(0,i);x.lineTo(800,i);x.stroke();
-}
-const lo=Math.min(...data),hi=Math.max(...data);
-x.strokeStyle='#34d399';x.lineWidth=3;x.beginPath();
-data.forEach((v,i)=>{
-const a=i*800/59,y=280-(v-lo)/(hi-lo||1)*260;
-i?x.lineTo(a,y):x.moveTo(a,y);
-});
+x.beginPath();
+x.moveTo(0,i);
+x.lineTo(800,i);
 x.stroke();
-el('price').textContent=el('pair').value+' '+p.toFixed(3);
 }
-function update(){
-p+=(Math.random()-.49)*(el('pair').selectedIndex?3:.08);
-data.push(p);if(data.length>60)data.shift();
-draw();t++;
-if(t%8===0){
-let win=Math.random()<.42;
-let gain=Math.round(b*(win?.01:-.005));
-b+=gain;n++;if(win)w++;
+if(data.length){
+const lo=Math.min(...data.map(v=>v.low));
+const hi=Math.max(...data.map(v=>v.high));
+const y=v=>280-(v-lo)/(hi-lo||1)*260;
+const step=780/60;
+data.forEach((v,i)=>{
+const a=10+i*step+step/2;
+const color=v.close>=v.open?'#34d399':'#f87171';
+x.strokeStyle=color;
+x.fillStyle=color;
+x.beginPath();
+x.moveTo(a,y(v.high));
+x.lineTo(a,y(v.low));
+x.stroke();
+x.fillRect(
+a-step*.3,
+Math.min(y(v.open),y(v.close)),
+step*.6,
+Math.max(2,Math.abs(y(v.open)-y(v.close)))
+);
+});
+}
+el('chartTitle').textContent=
+'模擬チャート：'+el('tf').selectedOptions[0].textContent;
+el('price').textContent=
+el('pair').value+' '+p.toFixed(3);
+el('simTime').textContent=
+'仮想経過時間：'+Math.floor(t/1440)+'日 '+
+Math.floor(t%1440/60)+'時間 '+t%60+'分';
+}
+
+function renderStats(){
 el('balance').textContent='¥'+b.toLocaleString();
-el('profit').textContent='損益：¥'+(b-1000000).toLocaleString();
-el('stats').textContent='取引回数：'+n+'　勝率：'+Math.round(w/n*100)+'%';
+el('profit').textContent=
+'損益：¥'+(b-INITIAL).toLocaleString();
+el('stats').textContent=
+'取引回数：'+n+'　勝率：'+
+(n?Math.round(w/n*100):0)+'%';
+el('riskAmount').textContent=
+'次回取引リスク：¥'+Math.round(b*.02).toLocaleString();
+}
+
+function update(){
+t++;
+movePrice();
+addPrice(p,t);
+draw();
+
+if(t%8===0){
+const win=Math.random()<.42;
+const gain=Math.round(b*(win?.04:-.02));
+b+=gain;
+n++;
+if(win)w++;
+renderStats();
+
 const row=document.createElement('p');
-row.textContent=el('pair').value+' ｜ '+(win?'利確 +':'損切り ')+gain.toLocaleString()+'円';
+row.textContent=el('pair').value+' ｜ '+
+(win?'利確 +':'損切り ')+gain.toLocaleString()+'円';
 row.style.color=win?'#34d399':'#f87171';
 el('history').prepend(row);
-if(b<=870000){stop();el('status').textContent='13%損失基準到達・停止';}
+
+if(b<=STOP_LIMIT){
+stop();
+el('status').textContent='13%損失基準到達・停止';
 }
 }
+}
+
 function start(){
-if(timer||b<=870000)return;
-el('status').textContent='自動売買デモ稼働中';
-timer=setInterval(update,500);
+if(timer||b<=STOP_LIMIT)return;
+timer=setInterval(update,500/Number(el('speed').value));
+el('status').textContent=
+'自動売買デモ稼働中・'+el('speed').value+'倍速';
 }
+
 function stop(){
-clearInterval(timer);timer=null;
-el('status').textContent='停止中';
+clearInterval(timer);
+timer=null;
+el('status').textContent=b<=STOP_LIMIT?
+'13%損失基準到達・停止':'停止中';
 }
+
+function changeSpeed(){
+if(timer){
+clearInterval(timer);
+timer=null;
+start();
+}
+}
+
 function reset(){
-stop();b=1000000;n=w=t=0;
+stop();
+b=INITIAL;
+n=w=t=0;
 p=el('pair').selectedIndex?2600:150;
-data=Array.from({length:60},()=>p+=(Math.random()-.5)*(el('pair').selectedIndex?3:.08));
-el('balance').textContent='¥1,000,000';
-el('profit').textContent='損益：¥0';
-el('stats').textContent='取引回数：0　勝率：0%';
+candles={};
+for(const f of frames)candles[f]=[];
+
+for(let i=-86400;i<=0;i++){
+movePrice();
+addPrice(p,i);
+}
+
 el('history').textContent='';
+el('status').textContent='停止中';
+renderStats();
 draw();
 }
+
 reset();
 </script>
 </body>
